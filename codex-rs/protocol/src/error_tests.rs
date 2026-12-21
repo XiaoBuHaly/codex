@@ -39,7 +39,7 @@ async fn codex_err_debug_preserves_legacy_shape() {
 #[test]
 fn retryability_preserves_error_details_distinctions() {
     let errors = [
-        (CodexErr::ServerOverloaded, false),
+        (CodexErr::ServerOverloaded, true),
         (CodexErr::new(CodexErrorDetails::ContentFilter), true),
         (
             CodexErr::new(CodexErrorDetails::RateLimitExceeded("retry later".into())),
@@ -50,7 +50,7 @@ fn retryability_preserves_error_details_distinctions() {
                 status: StatusCode::TOO_MANY_REQUESTS,
                 request_id: None,
             }),
-            false,
+            true,
         ),
         (
             CodexErr::UnexpectedStatus(UnexpectedResponseError {
@@ -79,6 +79,28 @@ fn retryability_preserves_error_details_distinctions() {
             "unexpected retryability for {err:?}"
         );
     }
+}
+
+/// Schedule-shaped server errors (429/overload) fall back to local backoff when the server
+/// did not provide retry advice.
+#[test]
+fn retry_limit_without_advice_backs_off_locally() {
+    let error = CodexErr::RetryLimit(RetryLimitReachedError {
+        status: StatusCode::TOO_MANY_REQUESTS,
+        request_id: None,
+    });
+    assert_eq!(error.server_retry_delay(), None);
+    let delay = error.retry_delay(/*retry_count*/ 1).expect("retryable error");
+    assert!((180..220).contains(&delay.as_millis()));
+    let delay = error.retry_delay(/*retry_count*/ 3).expect("retryable error");
+    assert!((720..880).contains(&delay.as_millis()));
+
+    // Server advice still takes precedence over local backoff.
+    let advice = Duration::from_secs(5);
+    let retry_after = RetryAfter::from_delay(advice).expect("retry deadline");
+    let error = error.with_retry_after(retry_after);
+    let delay = error.retry_delay(/*retry_count*/ 1).expect("advised delay");
+    assert!(delay <= advice && delay > Duration::from_secs(4), "{delay:?}");
 }
 
 /// Retryable errors prefer server advice and otherwise back off by attempt; advice does not

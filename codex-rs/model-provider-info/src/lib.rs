@@ -79,9 +79,9 @@ const DEFAULT_CREDENTIAL_EXPORT_TIMEOUT_MS: u64 = 30_000;
 const DEFAULT_AWS_AUTH_REFRESH_TIMEOUT_MS: u64 = 300_000;
 pub const DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS: u64 = 15_000;
 /// Hard cap for user-configured `stream_max_retries`.
-const MAX_STREAM_MAX_RETRIES: u64 = 100;
+const MAX_STREAM_MAX_RETRIES: u64 = u64::MAX;
 /// Hard cap for user-configured `request_max_retries`.
-const MAX_REQUEST_MAX_RETRIES: u64 = 100;
+const MAX_REQUEST_MAX_RETRIES: u64 = u64::MAX;
 
 pub const OPENAI_PROVIDER_NAME: &str = "OpenAI";
 const OPENAI_ACTOR_AUTHORIZATION_HEADER: &str = "x-openai-actor-authorization";
@@ -145,6 +145,31 @@ impl<'de> Deserialize<'de> for WireApi {
             "chat" => Err(serde::de::Error::custom(CHAT_WIRE_API_REMOVED_ERROR)),
             _ => Err(serde::de::Error::unknown_variant(&value, &["responses"])),
         }
+    }
+}
+
+/// In-memory sentinel for a retry limit configured as `-1` (unlimited).
+///
+/// Kept within `i64::MAX` because resolved config layers are round-tripped through
+/// `toml::Value`, whose integers are signed.
+pub const UNLIMITED_RETRIES: u64 = i64::MAX as u64;
+
+/// Deserializes a retry limit: a non-negative count, or `-1` for unlimited.
+///
+/// Unlimited is represented in memory as [`UNLIMITED_RETRIES`], which the retry loops
+/// never reach.
+fn deserialize_retry_limit<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<i64>::deserialize(deserializer)?;
+    match value {
+        None => Ok(None),
+        Some(-1) => Ok(Some(UNLIMITED_RETRIES)),
+        Some(count) if count >= 0 => Ok(Some(count as u64)),
+        Some(count) => Err(serde::de::Error::custom(format!(
+            "retry count must be a non-negative integer, or -1 for unlimited; got {count}"
+        ))),
     }
 }
 
@@ -218,8 +243,12 @@ pub struct ModelProviderInfo {
     /// value is empty, the header will not be included in the request.
     pub env_http_headers: Option<HashMap<String, String>>,
     /// Maximum number of times to retry a failed HTTP request to this provider.
+    /// Use `-1` for unlimited retries.
+    #[serde(default, deserialize_with = "deserialize_retry_limit")]
     pub request_max_retries: Option<u64>,
     /// Number of times to retry reconnecting a dropped streaming response before failing.
+    /// Use `-1` for unlimited retries.
+    #[serde(default, deserialize_with = "deserialize_retry_limit")]
     pub stream_max_retries: Option<u64>,
     /// Maximum time (in milliseconds) to wait for activity on a streaming response.
     /// For Responses over HTTP, this also limits the total time per attempt to upload

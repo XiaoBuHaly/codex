@@ -112,7 +112,6 @@ pub struct CodexErr {
 
 enum RetryPolicy {
     Never,
-    ServerDirected,
     Backoff,
     FallBackToHttp,
 }
@@ -523,7 +522,6 @@ impl CodexErr {
     pub fn retry_delay(&self, retry_count: u64) -> Option<Duration> {
         match self.retry_policy() {
             RetryPolicy::Never => None,
-            RetryPolicy::ServerDirected => self.server_retry_delay(),
             RetryPolicy::Backoff | RetryPolicy::FallBackToHttp => Some(
                 self.server_retry_delay()
                     .unwrap_or_else(|| backoff(retry_count)),
@@ -579,11 +577,11 @@ impl CodexErr {
             | CodexErrorDetails::AccessProgramNotEnabled(_)
             | CodexErrorDetails::StrongSessionRequired(_)
             | CodexErrorDetails::MisalignmentPolicyViolation { .. } => RetryPolicy::Never,
+            CodexErrorDetails::WebsocketMessageTooLarge => RetryPolicy::FallBackToHttp,
             CodexErrorDetails::ServerOverloaded
             | CodexErrorDetails::PolicyCapacityUnavailable
-            | CodexErrorDetails::RetryLimit(_) => RetryPolicy::ServerDirected,
-            CodexErrorDetails::WebsocketMessageTooLarge => RetryPolicy::FallBackToHttp,
-            CodexErrorDetails::Stream(..)
+            | CodexErrorDetails::RetryLimit(_)
+            | CodexErrorDetails::Stream(..)
             | CodexErrorDetails::ContentFilter
             | CodexErrorDetails::RateLimitExceeded(_)
             | CodexErrorDetails::Timeout

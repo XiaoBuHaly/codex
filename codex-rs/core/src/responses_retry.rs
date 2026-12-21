@@ -214,7 +214,7 @@ pub(crate) async fn handle_response_stream_error(
             sess.send_event(
                 turn_context,
                 EventMsg::StreamError(StreamErrorEvent {
-                    message: format!("Reconnecting... {retry_count}/{max_retries}"),
+                    message: retry_notice(retry_count, max_retries),
                     codex_error_info: Some(err.to_codex_protocol_error()),
                     additional_details: Some(err.to_string()),
                 }),
@@ -223,7 +223,7 @@ pub(crate) async fn handle_response_stream_error(
         } else if !first_websocket_retry || long_first_wait || cfg!(debug_assertions) {
             sess.notify_stream_error(
                 turn_context,
-                format!("Reconnecting... {retry_count}/{max_retries}"),
+                retry_notice(retry_count, max_retries),
                 err,
             )
             .await;
@@ -244,6 +244,16 @@ pub(crate) async fn handle_response_stream_error(
             retry_at: retry_after.map(RetryAfter::deadline),
         });
     Err(err)
+}
+
+/// Formats the stream retry progress notice. Unlimited retries (`-1` in config) are
+/// shown as `n/∞` instead of a giant number.
+fn retry_notice(retry_count: u64, max_retries: u64) -> String {
+    if max_retries == codex_model_provider_info::UNLIMITED_RETRIES {
+        format!("Reconnecting... {retry_count}/∞")
+    } else {
+        format!("Reconnecting... {retry_count}/{max_retries}")
+    }
 }
 
 fn should_report_first_websocket_retry(err: &CodexErr, delay: Duration) -> bool {

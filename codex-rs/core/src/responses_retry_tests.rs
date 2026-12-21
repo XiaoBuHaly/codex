@@ -183,3 +183,12 @@ async fn stream_retry_preserves_deadline_across_delayed_notification() {
         "retry resumed at {resumed_at:?}, expected {advice:?}"
     );
 }
+
+#[test]
+fn retry_notice_shows_unlimited_without_a_denominator() {
+    assert_eq!(super::retry_notice(1, 5), "Reconnecting... 1/5");
+    assert_eq!(
+        super::retry_notice(3, codex_model_provider_info::UNLIMITED_RETRIES),
+        "Reconnecting... 3/∞"
+    );
+}

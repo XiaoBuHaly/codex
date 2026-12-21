@@ -1130,3 +1130,31 @@ fn cyber_access_program_capability_uses_provider_identity_and_explicit_overrides
         }
     }
 }
+
+#[test]
+fn retry_limits_accept_minus_one_as_unlimited() {
+    let provider: ModelProviderInfo = toml::from_str(
+        "name = \"custom\"\nrequest_max_retries = -1\nstream_max_retries = -1\n",
+    )
+    .unwrap();
+    assert_eq!(provider.request_max_retries, Some(UNLIMITED_RETRIES));
+    assert_eq!(provider.stream_max_retries, Some(UNLIMITED_RETRIES));
+    assert_eq!(provider.request_max_retries(), UNLIMITED_RETRIES);
+    assert_eq!(provider.stream_max_retries(), UNLIMITED_RETRIES);
+
+    let provider: ModelProviderInfo =
+        toml::from_str("name = \"custom\"\nstream_max_retries = 3\n").unwrap();
+    assert_eq!(provider.stream_max_retries, Some(3));
+    assert_eq!(provider.request_max_retries, None);
+
+    for invalid in ["-2", "-100"] {
+        let err = toml::from_str::<ModelProviderInfo>(&format!(
+            "name = \"custom\"\nstream_max_retries = {invalid}\n"
+        ))
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("or -1 for unlimited"),
+            "unexpected error for {invalid}: {err}"
+        );
+    }
+}
